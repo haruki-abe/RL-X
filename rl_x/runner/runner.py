@@ -143,8 +143,12 @@ class Runner:
             try:
                 importlib.import_module(f"{implementation_library_name}.algorithms.{algorithm_name}")
                 break
-            except ModuleNotFoundError:
-                pass
+            except ModuleNotFoundError as e:
+                target_module = f"{implementation_library_name}.algorithms.{algorithm_name}"
+                if e.name == target_module or target_module.startswith(e.name + "."):
+                    pass
+                else:
+                    raise
         
         if environment_name:
             environment_name = environment_name[0].split("=")[1]
@@ -156,8 +160,12 @@ class Runner:
             try:
                 importlib.import_module(f"{implementation_library_name}.environments.{environment_name}")
                 break
-            except ModuleNotFoundError:
-                pass
+            except ModuleNotFoundError as e:
+                target_module = f"{implementation_library_name}.environments.{environment_name}"
+                if e.name == target_module or target_module.startswith(e.name + "."):
+                    pass
+                else:
+                    raise
         
         if runner_mode:
             runner_mode = runner_mode[0].split("=")[1]
@@ -175,6 +183,8 @@ class Runner:
             main_func = self._train
         elif self._mode == RunnerMode.TEST:
             main_func = self._test
+        elif self._mode == RunnerMode.COLLECT:
+            main_func = self._collect
         else:
             raise ValueError("Invalid mode")
 
@@ -265,5 +275,31 @@ class Runner:
         
         try:
             model.test(self._config.runner.nr_test_episodes)
+        finally:
+            env.close()
+
+    def _collect(self, _):
+        self.init_config()
+
+        if self._config.runner.track_wandb:
+            raise ValueError("Wandb is not supported in collect mode")
+        if self._config.runner.track_tb:
+            raise ValueError("Tensorboard is not supported in collect mode")
+        if self._config.runner.save_model:
+            raise ValueError("Saving model is not supported in collect mode")
+        
+        run_path = f"runs/{self._config.runner.project_name}/{self._config.runner.exp_name}/{self._config.runner.run_name}"
+        run_path = os.path.abspath(run_path)
+
+        env = self._create_env(self._config)
+        
+        if self._config.runner.load_model:
+            explicitly_set_algorithm_params = [param_name for param_name in self._algorithm_config_flag._flagvalues if param_name.startswith("algorithm.")]
+            model = self._model_class.load(self._config, env, run_path, None, explicitly_set_algorithm_params)
+        else:
+            model = self._model_class(self._config, env, run_path, None)
+        
+        try:
+            model.collect(self._config.runner.nr_collect_episodes)
         finally:
             env.close()
